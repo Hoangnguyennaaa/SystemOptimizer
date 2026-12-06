@@ -1,0 +1,96 @@
+name: Build DuoPad Tweak DEB
+
+on:
+  push:
+    paths:
+      - 'DuoPad/**'
+      - '.github/workflows/build_duopad_deb.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode Developer Tools
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Install dependencies (ldid, dpkg, xz, zstd)
+        run: |
+          brew install ldid dpkg xz zstd
+
+      - name: Setup Theos & iOS SDK
+        run: |
+          git clone --depth=1 --recursive https://github.com/theos/theos.git "$HOME/theos"
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_NAME=$(basename "$SDK_PATH")
+          mkdir -p "$HOME/theos/sdks"
+          ln -sfn "$SDK_PATH" "$HOME/theos/sdks/$SDK_NAME"
+          ls -la "$HOME/theos/sdks"
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Build DuoPad Rootless DEB with Theos
+        run: |
+          cd DuoPad
+          find . -type f \( -name "*.xm" -o -name "*.m" -o -name "*.h" -o -name "*.plist" -o -name "*.sh" -o -name "Makefile" -o -name "control" \) -exec sed -i '' 's/\r$//' {} +
+          chmod +x build_deb.sh
+          set -o pipefail
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless 2>&1 | tee build.log
+          cp packages/*.deb ../DuoPad_rootless.deb
+
+      - name: Output Build Log to Summary
+        if: always()
+        run: |
+          echo "## DuoPad Build Log" >> $GITHUB_STEP_SUMMARY
+          echo '```text' >> $GITHUB_STEP_SUMMARY
+          cat DuoPad/build.log >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Push failure log to branch
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B debug-duopad-log
+          git add -f DuoPad/build.log
+          git commit -m "DuoPad Build failure log [skip ci]" || true
+          git push -f origin debug-duopad-log || true
+
+      - name: Upload Build Log Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: duopad-build-log
+          path: DuoPad/build.log
+
+      - name: Upload DuoPad DEB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DuoPad-rootless-deb
+          path: "DuoPad_rootless.deb"
+          if-no-files-found: error
+
+      - name: Create or Update GitHub Release with DEB
+        uses: softprops/action-gh-release@v2
+        if: success()
+        with:
+          tag_name: duopad-latest
+          name: "DuoPad v1.0.0 Rootless DEB (iPad Gen 9 / iPadOS 18.6.2)"
+          body: |
+            ### DuoPad v1.0.0 (Rootless iPadOS 18.6.2 - iPad Gen 9 `iphoneos-arm64`)
+            - **Cụm Đồng hồ & Vòng tròn Pin/Mạng DuoBar (`DuoCornerStatusView` + `DuoBatteryNetworkRing`)**:
+              + Ẩn thanh trạng thái mặc định của iPadOS 18 và hiển thị đồng hồ số SF Pro Rounded + vòng tròn kính mờ Pin/Mạng (`NWPathMonitor`) ở góc trên bên phải.
+              + Chạm vào vòng tròn mở thẻ kính mờ chi tiết (% pin, Wi-Fi, công tắc Low Power Mode, Respring).
+              + Tự thu gọn sát góc phải trên khi mở app để tránh nút `...` đa nhiệm iPadOS 18.
+            - **Thanh Dock dọc Liquid Glass & Nút Spotlight rời (`DuoVerticalDock` & `DuoSearchButton`)**:
+              + Dock con nhộng dọc `68pt` kính mờ viền phản sáng `CAGradientLayer` `1pt`, hỗ trợ 4–5 icon và nút Spotlight `46x46pt` tách rời.
+            - **Bố cục màn hình chính thẳng cột (Portrait 3:4 6 cột & Landscape 4:3 Dual-Page Split)**:
+              + Tự động căn thẳng cột Widget + cụm 2x2 icon ở Portrait và chia 2 nửa trái/phải cách rãnh `32pt` khi xoay ngang.
+          files: "DuoPad_rootless.deb"

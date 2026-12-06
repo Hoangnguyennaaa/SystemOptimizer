@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>title</key>
+	<string>DuoPad</string>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>DUOPAD — IPADOS 18.6.2 ROOTLESS</string>
+			<key>footerText</key>
+			<string>Bố cục màn hình chính kiểu iPhone Duo cho iPad Gen 9 (10.2 inch 4:3): Đồng hồ &amp; vòng tròn Pin/Mạng DuoBar, Dock dọc Liquid Glass, và chia đôi 2 trang khi xoay ngang.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>Kích hoạt DuoPad</string>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>ĐỒNG HỒ &amp; VÒNG TRÒN PIN/MẠNG DUOBAR</string>
+			<key>footerText</key>
+			<string>Ẩn cụm trạng thái mặc định và đặt Đồng hồ số + Vòng tròn Pin/Mạng (NWPathMonitor) ở góc trên bên phải. Chế độ Toàn hệ thống tự thu nhỏ góc phải khi mở ứng dụng để tránh nút ... đa nhiệm.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>statusBarEnabled</string>
+			<key>label</key>
+			<string>Bật cụm Đồng hồ &amp; Pin/Mạng</string>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>statusBarMode</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>Chỉ màn hình chính</string>
+				<string>Toàn hệ thống</string>
+			</array>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>BỐ CỤC MÀN HÌNH CHÍNH (3:4 &amp; 4:3)</string>
+			<key>footerText</key>
+			<string>Khi xoay ngang 4:3, chế độ Dual-Page Split chia màn hình thành 2 nửa cách nhau 32pt (nửa trái: 2 Widget + 4x4 icon, nửa phải: lưới 4x5 icon).</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>landscapeSplitEnabled</string>
+			<key>label</key>
+			<string>Chia đôi 2 trang khi xoay ngang</string>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>THANH DOCK DỌC &amp; SPOTLIGHT</string>
+			<key>footerText</key>
+			<string>Chọn cạnh đặt Dock dọc (68pt), số icon hiển thị (4 hoặc 5), và bật/tắt nút tìm kiếm Spotlight tròn tách rời bên dưới Dock.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>dockSide</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>Cạnh Trái</string>
+				<string>Cạnh Phải</string>
+			</array>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>4</integer>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>dockIconCount</string>
+			<key>validValues</key>
+			<array>
+				<integer>4</integer>
+				<integer>5</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>4 Icon</string>
+				<string>5 Icon</string>
+			</array>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>showSearchButton</string>
+			<key>label</key>
+			<string>Hiện nút tìm kiếm Spotlight rời</string>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>hideDockLabels</string>
+			<key>label</key>
+			<string>Ẩn tên ứng dụng trên Dock</string>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>ĐỘ MỜ KÍNH LIQUID GLASS</string>
+			<key>footerText</key>
+			<string>Điều chỉnh độ mờ kính cho thanh Dock dọc, nút Spotlight và vòng tròn trạng thái.</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>default</key>
+			<real>0.85</real>
+			<key>defaults</key>
+			<string>com.hoangnguyen.duopad</string>
+			<key>key</key>
+			<string>glassOpacity</string>
+			<key>min</key>
+			<real>0.25</real>
+			<key>max</key>
+			<real>1.00</real>
+			<key>showValue</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.hoangnguyen.duopad/prefsChanged</string>
+		</dict>
+
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>HỆ THỐNG</string>
+			<key>footerText</key>
+			<string>DuoPad v1.0.0 — iPad Gen 9 / iPadOS 18.6.2 Rootless (arm64 / arm64e)</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Khởi động lại SpringBoard (Respring)</string>
+			<key>action</key>
+			<string>respringPrompt:</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>Khôi phục cài đặt mặc định</string>
+			<key>action</key>
+			<string>resetToDefaults:</string>
+		</dict>
+	</array>
+</dict>
+</plist>

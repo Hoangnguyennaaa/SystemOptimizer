@@ -1,0 +1,40 @@
+name: Build DuoPad Rootless DEB
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode & install build dependencies
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          brew install ldid dpkg xz zstd
+
+      - name: Setup Theos & iOS SDK
+        run: |
+          git clone --depth=1 --recursive https://github.com/theos/theos.git "$HOME/theos"
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_NAME=$(basename "$SDK_PATH")
+          mkdir -p "$HOME/theos/sdks"
+          ln -sfn "$SDK_PATH" "$HOME/theos/sdks/$SDK_NAME"
+          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Normalize line endings and build DuoPad (.deb)
+        run: |
+          find . -type f \( -name "*.xm" -o -name "*.m" -o -name "*.h" -o -name "*.plist" -o -name "*.sh" -o -name "Makefile" -o -name "control" \) -exec sed -i '' 's/\r$//' {} +
+          chmod +x build_deb.sh || true
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless 2>&1 | tee build.log
+
+      - name: Upload DuoPad DEB Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DuoPad-rootless-deb
+          path: packages/*.deb
+          if-no-files-found: error
