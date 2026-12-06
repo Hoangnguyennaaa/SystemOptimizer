@@ -79,7 +79,10 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
 - (void)syncWithPreferences {
     DuoPadPrefsManager *prefs = [DuoPadPrefsManager shared];
     _glassBackground.glassOpacity = prefs.glassOpacity;
-    self.hidden = !(prefs.enabled && prefs.showSearchButton);
+    BOOL shouldHide = !(prefs.enabled && prefs.showSearchButton);
+    if (self.hidden != shouldHide) {
+        self.hidden = shouldHide;
+    }
 }
 
 - (void)onTouchDown {
@@ -107,6 +110,7 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
 @interface DuoVerticalDockManager ()
 @property (nonatomic, weak) UIView *activeRootFolderView;
 @property (nonatomic, weak) UIView *activeDockView;
+@property (nonatomic, assign, readwrite) BOOL isApplyingDock;
 @end
 
 @implementation DuoVerticalDockManager
@@ -173,10 +177,22 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
         glass.userInteractionEnabled = NO;
         [dockView insertSubview:glass atIndex:0];
     }
-    glass.frame = dockView.bounds;
+    if (!CGRectEqualToRect(glass.frame, dockView.bounds)) {
+        glass.frame = dockView.bounds;
+    }
     glass.cornerRadius = radius;
     glass.glassOpacity = [DuoPadPrefsManager shared].glassOpacity;
+    if (dockView.subviews.firstObject != glass) {
+        [dockView sendSubviewToBack:glass];
+    }
     return glass;
+}
+
+- (void)layoutIconsVerticallyInDockListView:(UIView *)iconListView {
+    if (!iconListView || ![DuoPadPrefsManager shared].enabled) return;
+    CGSize dockSize = iconListView.bounds.size;
+    if (dockSize.width < 30.0 || dockSize.height < 100.0) return;
+    [self layoutIconsVerticallyInListView:iconListView dockSize:dockSize];
 }
 
 - (void)layoutIconsVerticallyInListView:(UIView *)iconListView dockSize:(CGSize)dockSize {
@@ -193,7 +209,6 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
     }
     if (icons.count == 0) return;
 
-    // Preserve vertical ordering based on existing frame or center
     NSInteger maxVisible = [DuoPadPrefsManager shared].dockIconCount;
     NSUInteger visibleCount = MIN(icons.count, (NSUInteger)maxVisible);
 
@@ -215,34 +230,49 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
         }
         if (isDragging) continue;
 
-        if (i >= (NSUInteger)maxVisible) {
-            iconView.hidden = YES;
-            continue;
+        BOOL shouldHide = (i >= (NSUInteger)maxVisible);
+        if (iconView.hidden != shouldHide) {
+            iconView.hidden = shouldHide;
         }
-        iconView.hidden = NO;
+        if (shouldHide) continue;
 
         CGFloat ix = round((dockSize.width - iconSide) * 0.5);
         CGFloat iy = round(paddingY + ((CGFloat)i * slotH) + (slotH - iconSide) * 0.5);
 
-        // Support SBIconView internal sizing cleanly
         CGSize currentSize = iconView.bounds.size;
         if (currentSize.width > 1.0 && currentSize.height > 1.0) {
             CGFloat scale = MIN(iconSide / currentSize.width, iconSide / currentSize.height);
             if (scale > 0.4 && scale < 1.25) {
-                iconView.center = CGPointMake(dockSize.width * 0.5, iy + iconSide * 0.5);
-                iconView.transform = CGAffineTransformMakeScale(scale, scale);
+                CGPoint targetCenter = CGPointMake(round(dockSize.width * 0.5), round(iy + iconSide * 0.5));
+                CGAffineTransform targetTransform = CGAffineTransformMakeScale(scale, scale);
+                if (fabs(iconView.center.x - targetCenter.x) > 0.5 || fabs(iconView.center.y - targetCenter.y) > 0.5) {
+                    iconView.center = targetCenter;
+                }
+                if (!CGAffineTransformEqualToTransform(iconView.transform, targetTransform)) {
+                    iconView.transform = targetTransform;
+                }
             } else {
-                iconView.transform = CGAffineTransformIdentity;
-                iconView.frame = CGRectMake(ix, iy, iconSide, iconSide);
+                CGRect targetFrame = CGRectMake(ix, iy, iconSide, iconSide);
+                if (!CGAffineTransformIsIdentity(iconView.transform)) {
+                    iconView.transform = CGAffineTransformIdentity;
+                }
+                if (!CGRectEqualToRect(iconView.frame, targetFrame)) {
+                    iconView.frame = targetFrame;
+                }
             }
         } else {
-            iconView.transform = CGAffineTransformIdentity;
-            iconView.frame = CGRectMake(ix, iy, iconSide, iconSide);
+            CGRect targetFrame = CGRectMake(ix, iy, iconSide, iconSide);
+            if (!CGRectEqualToRect(iconView.frame, targetFrame)) {
+                iconView.frame = targetFrame;
+            }
         }
 
         if ([iconView respondsToSelector:@selector(setLabelHidden:)]) {
             @try {
-                [(SBIconView *)iconView setLabelHidden:hideLabels];
+                SBIconView *sbIcon = (SBIconView *)iconView;
+                if (![sbIcon respondsToSelector:@selector(isLabelHidden)] || sbIcon.isLabelHidden != hideLabels) {
+                    [sbIcon setLabelHidden:hideLabels];
+                }
             } @catch (__unused NSException *e) {}
         }
     }
@@ -257,44 +287,55 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
             [cn containsString:@"Material"] ||
             [cn containsString:@"Divider"] ||
             [cn containsString:@"Backdrop"]) {
-            sub.hidden = YES;
-            sub.alpha = 0.0;
+            if (!sub.hidden) sub.hidden = YES;
+            if (sub.alpha > 0.01) sub.alpha = 0.0;
         }
     }
 }
 
 - (void)applyVerticalDockToClassicDockView:(UIView *)dockView {
-    if (!dockView) return;
+    if (!dockView || _isApplyingDock) return;
+    if (!dockView.superview ||
+        CGRectGetWidth(dockView.superview.bounds) < 300.0 ||
+        CGRectGetHeight(dockView.superview.bounds) < 300.0) {
+        return;
+    }
+
+    _isApplyingDock = YES;
     _activeDockView = dockView;
 
     if (![DuoPadPrefsManager shared].enabled) {
         [self restoreOriginalDockIfNeeded:dockView];
+        _isApplyingDock = NO;
         return;
     }
 
-    CGRect containerBounds = dockView.superview ? dockView.superview.bounds : [UIScreen mainScreen].bounds;
-    CGRect targetFrame = [self verticalDockFrameForContainerBounds:containerBounds];
-    if (!CGRectEqualToRect(dockView.frame, targetFrame)) {
+    CGRect targetFrame = [self verticalDockFrameForContainerBounds:dockView.superview.bounds];
+    if (fabs(CGRectGetMinX(dockView.frame) - CGRectGetMinX(targetFrame)) > 0.5 ||
+        fabs(CGRectGetMinY(dockView.frame) - CGRectGetMinY(targetFrame)) > 0.5 ||
+        fabs(CGRectGetWidth(dockView.frame) - CGRectGetWidth(targetFrame)) > 0.5 ||
+        fabs(CGRectGetHeight(dockView.frame) - CGRectGetHeight(targetFrame)) > 0.5) {
         dockView.frame = targetFrame;
     }
 
-    dockView.layer.cornerRadius = 34.0;
-    dockView.layer.cornerCurve = kCACornerCurveContinuous;
-    dockView.clipsToBounds = NO;
+    if (fabs(dockView.layer.cornerRadius - 34.0) > 0.1) {
+        dockView.layer.cornerRadius = 34.0;
+        dockView.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    if (dockView.clipsToBounds) dockView.clipsToBounds = NO;
 
     if ([dockView respondsToSelector:@selector(backgroundView)]) {
         @try {
             UIView *bg = [(SBDockView *)dockView backgroundView];
             if (bg) {
-                bg.hidden = YES;
-                bg.alpha = 0.0;
+                if (!bg.hidden) bg.hidden = YES;
+                if (bg.alpha > 0.01) bg.alpha = 0.0;
             }
         } @catch (__unused NSException *e) {}
     }
 
     [self hideStockBackgroundViewsInDock:dockView];
-    DuoGlassView *glass = [self ensureGlassBackgroundInDock:dockView cornerRadius:34.0];
-    [dockView sendSubviewToBack:glass];
+    [self ensureGlassBackgroundInDock:dockView cornerRadius:34.0];
 
     UIView *iconListView = nil;
     if ([dockView respondsToSelector:@selector(dockIconListView)]) {
@@ -314,48 +355,63 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
     }
 
     if (iconListView) {
-        iconListView.frame = dockView.bounds;
-        iconListView.clipsToBounds = YES;
+        if (!CGRectEqualToRect(iconListView.frame, dockView.bounds)) {
+            iconListView.frame = dockView.bounds;
+        }
+        if (!iconListView.clipsToBounds) iconListView.clipsToBounds = YES;
         [self layoutIconsVerticallyInListView:iconListView dockSize:targetFrame.size];
     }
+
+    _isApplyingDock = NO;
 }
 
 - (void)applyVerticalDockToFloatingDockView:(UIView *)floatingDockView {
-    if (!floatingDockView) return;
+    if (!floatingDockView || _isApplyingDock) return;
+    if (!floatingDockView.superview ||
+        CGRectGetWidth(floatingDockView.superview.bounds) < 300.0 ||
+        CGRectGetHeight(floatingDockView.superview.bounds) < 300.0) {
+        return;
+    }
+
+    _isApplyingDock = YES;
     _activeDockView = floatingDockView;
 
     if (![DuoPadPrefsManager shared].enabled) {
         [self restoreOriginalDockIfNeeded:floatingDockView];
+        _isApplyingDock = NO;
         return;
     }
 
-    CGRect containerBounds = floatingDockView.superview ? floatingDockView.superview.bounds : [UIScreen mainScreen].bounds;
-    CGRect targetFrame = [self verticalDockFrameForContainerBounds:containerBounds];
-    if (!CGRectEqualToRect(floatingDockView.frame, targetFrame)) {
+    CGRect targetFrame = [self verticalDockFrameForContainerBounds:floatingDockView.superview.bounds];
+    if (fabs(CGRectGetMinX(floatingDockView.frame) - CGRectGetMinX(targetFrame)) > 0.5 ||
+        fabs(CGRectGetMinY(floatingDockView.frame) - CGRectGetMinY(targetFrame)) > 0.5 ||
+        fabs(CGRectGetWidth(floatingDockView.frame) - CGRectGetWidth(targetFrame)) > 0.5 ||
+        fabs(CGRectGetHeight(floatingDockView.frame) - CGRectGetHeight(targetFrame)) > 0.5) {
         floatingDockView.frame = targetFrame;
     }
 
-    floatingDockView.layer.cornerRadius = 34.0;
-    floatingDockView.layer.cornerCurve = kCACornerCurveContinuous;
-    floatingDockView.clipsToBounds = NO;
+    if (fabs(floatingDockView.layer.cornerRadius - 34.0) > 0.1) {
+        floatingDockView.layer.cornerRadius = 34.0;
+        floatingDockView.layer.cornerCurve = kCACornerCurveContinuous;
+    }
+    if (floatingDockView.clipsToBounds) floatingDockView.clipsToBounds = NO;
 
     @try {
         SBFloatingDockView *fdv = (SBFloatingDockView *)floatingDockView;
         if ([fdv respondsToSelector:@selector(mainPlatterView)] && fdv.mainPlatterView) {
-            fdv.mainPlatterView.hidden = YES;
-            fdv.mainPlatterView.alpha = 0.0;
+            if (!fdv.mainPlatterView.hidden) fdv.mainPlatterView.hidden = YES;
+            if (fdv.mainPlatterView.alpha > 0.01) fdv.mainPlatterView.alpha = 0.0;
         }
         if ([fdv respondsToSelector:@selector(dividerView)] && fdv.dividerView) {
-            fdv.dividerView.hidden = YES;
+            if (!fdv.dividerView.hidden) fdv.dividerView.hidden = YES;
         }
         if ([fdv respondsToSelector:@selector(recentIconListView)] && fdv.recentIconListView) {
-            fdv.recentIconListView.hidden = YES;
+            if (!fdv.recentIconListView.hidden) fdv.recentIconListView.hidden = YES;
         }
     } @catch (__unused NSException *e) {}
 
     [self hideStockBackgroundViewsInDock:floatingDockView];
-    DuoGlassView *glass = [self ensureGlassBackgroundInDock:floatingDockView cornerRadius:34.0];
-    [floatingDockView sendSubviewToBack:glass];
+    [self ensureGlassBackgroundInDock:floatingDockView cornerRadius:34.0];
 
     UIView *userList = nil;
     @try {
@@ -375,10 +431,14 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
     }
 
     if (userList) {
-        userList.hidden = NO;
-        userList.frame = floatingDockView.bounds;
+        if (userList.hidden) userList.hidden = NO;
+        if (!CGRectEqualToRect(userList.frame, floatingDockView.bounds)) {
+            userList.frame = floatingDockView.bounds;
+        }
         [self layoutIconsVerticallyInListView:userList dockSize:targetFrame.size];
     }
+
+    _isApplyingDock = NO;
 }
 
 - (void)restoreOriginalDockIfNeeded:(UIView *)dockView {
@@ -415,7 +475,9 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
     }
 
     if (!prefs.enabled || !prefs.showSearchButton) {
-        button.hidden = YES;
+        if (button && !button.hidden) {
+            button.hidden = YES;
+        }
         return;
     }
 
@@ -443,12 +505,14 @@ static const void *kDuoSearchBottomConstraintKey = &kDuoSearchBottomConstraintKe
     NSLayoutConstraint *bottom = objc_getAssociatedObject(button, kDuoSearchBottomConstraintKey);
 
     BOOL isLeft = (prefs.dockSide == DuoPadDockSideLeft);
-    leading.active = isLeft;
-    trailing.active = !isLeft;
-    bottom.constant = -24.0;
+    if (leading.active != isLeft) leading.active = isLeft;
+    if (trailing.active != !isLeft) trailing.active = !isLeft;
+    if (fabs(bottom.constant - (-24.0)) > 0.5) bottom.constant = -24.0;
 
     [button syncWithPreferences];
-    [rootFolderView bringSubviewToFront:button];
+    if (rootFolderView.subviews.lastObject != button) {
+        [rootFolderView bringSubviewToFront:button];
+    }
 }
 
 - (void)triggerSpotlightSearch {

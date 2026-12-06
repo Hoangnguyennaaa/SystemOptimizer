@@ -300,9 +300,15 @@ static void DuoBatteryIOKitCallback(void *context) {
         }
     }
 
-    _batteryLevel = MAX(0.0, MIN(1.0, lvl));
+    CGFloat clamped = MAX(0.0, MIN(1.0, lvl));
+    BOOL lpm = [NSProcessInfo processInfo].lowPowerModeEnabled;
+    if (fabs(clamped - _batteryLevel) < 0.005 && isCharging == _charging && lpm == _lowPowerMode) {
+        return;
+    }
+
+    _batteryLevel = clamped;
     _charging = isCharging;
-    _lowPowerMode = [NSProcessInfo processInfo].lowPowerModeEnabled;
+    _lowPowerMode = lpm;
 
     [self updateRingVisualsAnimated:animated];
 }
@@ -310,23 +316,33 @@ static void DuoBatteryIOKitCallback(void *context) {
 - (void)applyStatusBarBatteryCapacity:(NSInteger)capacity
                                 state:(NSInteger)state
                         saverModeActive:(BOOL)saverMode {
+    CGFloat newLevel = _batteryLevel;
+    BOOL newCharging = _charging;
     if (capacity >= 0 && capacity <= 100) {
         _hasStatusBarDataBattery = YES;
-        _batteryLevel = (CGFloat)capacity / 100.0;
+        newLevel = (CGFloat)capacity / 100.0;
     }
-    // STStatusBarDataBatteryEntry.state: 0 = unplugged, >0 = charging/full
-    if (!_charging && state > 0) {
-        _charging = YES;
+    if (state > 0) {
+        newCharging = YES;
     } else if (_hasStatusBarDataBattery && state == 0) {
-        // Re-check IOKit before clearing charging
-        CGFloat lvl = _batteryLevel;
+        CGFloat lvl = newLevel;
         BOOL ioChg = NO;
         if ([self readBatteryFromIOKitLevel:&lvl charging:&ioChg]) {
-            _charging = ioChg;
-            _batteryLevel = lvl;
+            newCharging = ioChg;
+            newLevel = lvl;
+        } else {
+            newCharging = NO;
         }
     }
-    _lowPowerMode = saverMode || [NSProcessInfo processInfo].lowPowerModeEnabled;
+    BOOL newLpm = saverMode || [NSProcessInfo processInfo].lowPowerModeEnabled;
+
+    if (fabs(newLevel - _batteryLevel) < 0.005 && newCharging == _charging && newLpm == _lowPowerMode) {
+        return;
+    }
+
+    _batteryLevel = newLevel;
+    _charging = newCharging;
+    _lowPowerMode = newLpm;
     [self updateRingVisualsAnimated:YES];
 }
 
@@ -378,25 +394,7 @@ static void DuoBatteryIOKitCallback(void *context) {
 #pragma mark - Network Monitoring (NWPathMonitor)
 
 - (BOOL)isSystemAirplaneModeEnabled {
-    if (_airplaneOverride) return YES;
-
-    static BOOL attemptedLoad = NO;
-    if (!attemptedLoad) {
-        attemptedLoad = YES;
-        dlopen("/System/Library/PrivateFrameworks/AppSupport.framework/AppSupport", RTLD_LAZY);
-    }
-
-    Class radiosClass = NSClassFromString(@"RadiosPreferences");
-    if (radiosClass) {
-        @try {
-            id radios = [[radiosClass alloc] init];
-            if ([radios respondsToSelector:@selector(airplaneMode)]) {
-                BOOL enabled = [[radios valueForKey:@"airplaneMode"] boolValue];
-                return enabled;
-            }
-        } @catch (__unused NSException *e) {}
-    }
-    return NO;
+    return _airplaneOverride;
 }
 
 - (void)startNetworkMonitoring {

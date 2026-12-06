@@ -1,7 +1,12 @@
 #import "DuoGlassView.h"
 #import <QuartzCore/QuartzCore.h>
 
-@interface DuoGlassView ()
+@interface DuoGlassView () {
+    CGRect _lastLayoutBounds;
+    CGFloat _lastAppliedCornerRadius;
+    CGFloat _lastAppliedBorderWidth;
+    BOOL _lastAppliedShadow;
+}
 @property (nonatomic, strong) UIView *clipContainer;
 @property (nonatomic, strong) UIVisualEffectView *blurView;
 @property (nonatomic, strong) UIView *specularTintView;
@@ -32,6 +37,10 @@
     _glassOpacity = 0.85;
     _borderWidth = 1.0;
     _showsShadow = YES;
+    _lastLayoutBounds = CGRectNull;
+    _lastAppliedCornerRadius = -1.0;
+    _lastAppliedBorderWidth = -1.0;
+    _lastAppliedShadow = NO;
 
     self.backgroundColor = [UIColor clearColor];
     self.clipsToBounds = NO;
@@ -81,23 +90,29 @@
 }
 
 - (void)setCornerRadius:(CGFloat)cornerRadius {
+    if (fabs(_cornerRadius - cornerRadius) < 0.01) return;
     _cornerRadius = cornerRadius;
     _clipContainer.layer.cornerRadius = cornerRadius;
     [self setNeedsLayout];
 }
 
 - (void)setGlassOpacity:(CGFloat)glassOpacity {
-    _glassOpacity = MAX(0.10, MIN(1.0, glassOpacity));
+    CGFloat clamped = MAX(0.10, MIN(1.0, glassOpacity));
+    if (fabs(_glassOpacity - clamped) < 0.005) return;
+    _glassOpacity = clamped;
     [self updateAppearance];
 }
 
 - (void)setBorderWidth:(CGFloat)borderWidth {
-    _borderWidth = MAX(0.0, borderWidth);
+    CGFloat clamped = MAX(0.0, borderWidth);
+    if (fabs(_borderWidth - clamped) < 0.01) return;
+    _borderWidth = clamped;
     _borderMaskLayer.lineWidth = _borderWidth;
     [self setNeedsLayout];
 }
 
 - (void)setShowsShadow:(BOOL)showsShadow {
+    if (_showsShadow == showsShadow) return;
     _showsShadow = showsShadow;
     [self updateAppearance];
 }
@@ -115,20 +130,32 @@
     } else {
         self.layer.shadowOpacity = 0.0f;
         self.layer.shadowRadius = 0.0f;
+        self.layer.shadowPath = NULL;
     }
-    [self setNeedsLayout];
 }
 
 - (void)layoutSubviews {
     [super layoutSubviews];
 
     CGRect bounds = self.bounds;
-    _clipContainer.frame = bounds;
-    _clipContainer.layer.cornerRadius = _cornerRadius;
-
     if (CGRectIsEmpty(bounds)) {
         return;
     }
+
+    if (CGRectEqualToRect(bounds, _lastLayoutBounds) &&
+        fabs(_cornerRadius - _lastAppliedCornerRadius) < 0.01 &&
+        fabs(_borderWidth - _lastAppliedBorderWidth) < 0.01 &&
+        _showsShadow == _lastAppliedShadow) {
+        return;
+    }
+
+    _lastLayoutBounds = bounds;
+    _lastAppliedCornerRadius = _cornerRadius;
+    _lastAppliedBorderWidth = _borderWidth;
+    _lastAppliedShadow = _showsShadow;
+
+    _clipContainer.frame = bounds;
+    _clipContainer.layer.cornerRadius = _cornerRadius;
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];

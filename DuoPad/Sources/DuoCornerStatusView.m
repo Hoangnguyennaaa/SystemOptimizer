@@ -43,12 +43,14 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
         if (known || (isLeaf && isPrefixMatch && CGRectGetWidth(sub.bounds) > 1.0)) {
             BOOL hiddenByUs = (objc_getAssociatedObject(sub, kDuoPadHiddenStatusGlyphKey) != nil);
             if (shouldHide) {
-                sub.hidden = YES;
-                sub.alpha = 0.0;
-                objc_setAssociatedObject(sub, kDuoPadHiddenStatusGlyphKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (!sub.hidden) sub.hidden = YES;
+                if (sub.alpha > 0.01) sub.alpha = 0.0;
+                if (!hiddenByUs) {
+                    objc_setAssociatedObject(sub, kDuoPadHiddenStatusGlyphKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                }
             } else if (hiddenByUs) {
-                sub.hidden = NO;
-                sub.alpha = 1.0;
+                if (sub.hidden) sub.hidden = NO;
+                if (sub.alpha < 0.99) sub.alpha = 1.0;
                 objc_setAssociatedObject(sub, kDuoPadHiddenStatusGlyphKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
@@ -228,6 +230,9 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
 @property (nonatomic, strong) NSHashTable<UIView *> *trackedStatusBars;
 @property (nonatomic, strong) NSTimer *contextWatchTimer;
 @property (nonatomic, assign) BOOL popoverVisible;
+@property (nonatomic, assign) BOOL deferredScheduled;
+@property (nonatomic, assign) BOOL isUpdatingVisibility;
+@property (nonatomic, assign) BOOL lastShouldHideStock;
 @end
 
 @implementation DuoCornerStatusManager
@@ -274,6 +279,35 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
     return nil;
 }
 
+- (void)scheduleDeferredInstall {
+    if (_overlayWindow || _deferredScheduled) return;
+    _deferredScheduled = YES;
+
+    __weak typeof(self) weakSelf = self;
+    void (^installAfterDelay)(void) = ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [weakSelf ensureInstalled];
+        });
+    };
+
+    if ([UIApplication sharedApplication].applicationState != UIApplicationStateInactive ||
+        [UIApplication sharedApplication].connectedScenes.count > 0) {
+        installAfterDelay();
+    } else {
+        __block id observer = nil;
+        observer = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidFinishLaunchingNotification
+                                                                   object:nil
+                                                                    queue:[NSOperationQueue mainQueue]
+                                                               usingBlock:^(__unused NSNotification *note) {
+            if (observer) {
+                [[NSNotificationCenter defaultCenter] removeObserver:observer];
+                observer = nil;
+            }
+            installAfterDelay();
+        }];
+    }
+}
+
 - (void)ensureInstalled {
     if (![NSThread isMainThread]) {
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -284,11 +318,15 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
 
     if (!_overlayWindow) {
         UIWindowScene *scene = [self activeWindowScene];
-        if (scene) {
-            _overlayWindow = [[DuoStatusPassthroughWindow alloc] initWithWindowScene:scene];
-        } else {
-            _overlayWindow = [[DuoStatusPassthroughWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+        if (!scene) {
+            // Wait for active window scene rather than creating an early orphan UIWindow
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [self ensureInstalled];
+            });
+            return;
         }
+
+        _overlayWindow = [[DuoStatusPassthroughWindow alloc] initWithWindowScene:scene];
         _overlayWindow.windowLevel = UIWindowLevelStatusBar + 50.0;
         _overlayWindow.backgroundColor = [UIColor clearColor];
         _overlayWindow.opaque = NO;
@@ -317,7 +355,7 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
         _overlayWindow.popoverDismissBackdrop = _popoverBackdrop;
         _overlayWindow.hidden = NO;
 
-        _contextWatchTimer = [NSTimer scheduledTimerWithTimeInterval:0.75 repeats:YES block:^(__unused NSTimer *timer) {
+        _contextWatchTimer = [NSTimer scheduledTimerWithTimeInterval:1.2 repeats:YES block:^(__unused NSTimer *timer) {
             [weakSelf updateVisibilityAndScaleForContext];
         }];
     } else {
@@ -325,7 +363,10 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
         if (scene && _overlayWindow.windowScene != scene) {
             _overlayWindow.windowScene = scene;
         }
-        _overlayWindow.frame = [UIScreen mainScreen].bounds;
+        CGRect targetBounds = [UIScreen mainScreen].bounds;
+        if (!CGRectEqualToRect(_overlayWindow.frame, targetBounds)) {
+            _overlayWindow.frame = targetBounds;
+        }
     }
 
     [self updateVisibilityAndScaleForContext];
@@ -550,16 +591,24 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
 }
 
 - (void)updateVisibilityAndScaleForContext {
-    if (!_overlayWindow || !_cornerStatusView) return;
+    if (_isUpdatingVisibility || !_overlayWindow || !_cornerStatusView) return;
+    _isUpdatingVisibility = YES;
 
     DuoPadPrefsManager *prefs = [DuoPadPrefsManager shared];
     BOOL active = prefs.enabled && prefs.statusBarEnabled;
     BOOL inApp = [self isFrontmostAppActive];
+    BOOL shouldHideStock = active && !(inApp && prefs.statusBarMode == DuoPadStatusBarModeHomeOnly);
 
     if (!active) {
-        _cornerStatusView.hidden = YES;
+        if (!_cornerStatusView.hidden) {
+            _cornerStatusView.hidden = YES;
+        }
         [self dismissPopoverCard];
-        [self relayoutTrackedStatusBars];
+        if (shouldHideStock != _lastShouldHideStock) {
+            _lastShouldHideStock = shouldHideStock;
+            [self relayoutTrackedStatusBars];
+        }
+        _isUpdatingVisibility = NO;
         return;
     }
 
@@ -574,11 +623,17 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
                 }
             }];
         }
-        [self relayoutTrackedStatusBars];
+        if (shouldHideStock != _lastShouldHideStock) {
+            _lastShouldHideStock = shouldHideStock;
+            [self relayoutTrackedStatusBars];
+        }
+        _isUpdatingVisibility = NO;
         return;
     }
 
-    _cornerStatusView.hidden = NO;
+    if (_cornerStatusView.hidden) {
+        _cornerStatusView.hidden = NO;
+    }
 
     // When an app is full-screen on iPadOS 18, shrink & tuck into top-right corner
     // so it stays completely clear of the top-center multitasking "..." button.
@@ -611,7 +666,11 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
         } completion:nil];
     }
 
-    [self relayoutTrackedStatusBars];
+    if (shouldHideStock != _lastShouldHideStock) {
+        _lastShouldHideStock = shouldHideStock;
+        [self relayoutTrackedStatusBars];
+    }
+    _isUpdatingVisibility = NO;
 }
 
 - (void)updateRotationForSize:(CGSize)size {
@@ -630,8 +689,7 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
 #pragma mark - System Status Bar Synchronization
 
 - (void)updateStatusFromData:(id)statusData {
-    if (!statusData) return;
-    [self ensureInstalled];
+    if (!statusData || !_cornerStatusView) return;
 
     @try {
         if ([statusData respondsToSelector:@selector(mainBatteryEntry)]) {
@@ -657,8 +715,7 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
     if (!statusBar) return;
     [_trackedStatusBars addObject:statusBar];
 
-    [self ensureInstalled];
-    if (statusData) {
+    if (statusData && _cornerStatusView) {
         [self updateStatusFromData:statusData];
     }
 
@@ -666,6 +723,7 @@ static void DuoPadWalkStatusBarView(UIView *view, UIView *rootStatusBar, BOOL sh
     BOOL inApp = [self isFrontmostAppActive];
     BOOL shouldHideStock = prefs.enabled && prefs.statusBarEnabled &&
                            !(inApp && prefs.statusBarMode == DuoPadStatusBarModeHomeOnly);
+    _lastShouldHideStock = shouldHideStock;
 
     UIView *walkRoot = foregroundView ?: statusBar;
     DuoPadWalkStatusBarView(walkRoot, statusBar, shouldHideStock);

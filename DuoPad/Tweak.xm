@@ -30,7 +30,10 @@
     %orig;
     @try {
         if (color && [DuoPadPrefsManager shared].enabled && [DuoPadPrefsManager shared].statusBarEnabled) {
-            [[DuoCornerStatusManager shared].cornerStatusView updateClockTint:color];
+            DuoCornerStatusView *statusView = [DuoCornerStatusManager shared].cornerStatusView;
+            if (statusView) {
+                [statusView updateClockTint:color];
+            }
         }
     } @catch (__unused NSException *e) {}
 }
@@ -44,7 +47,10 @@
 - (id)imageForUpdate:(id)update {
     DuoPadPrefsManager *prefs = [DuoPadPrefsManager shared];
     if (prefs.enabled && prefs.statusBarEnabled) {
-        [[DuoCornerStatusManager shared].cornerStatusView.batteryRing setAirplaneModeOverride:YES];
+        DuoCornerStatusView *statusView = [DuoCornerStatusManager shared].cornerStatusView;
+        if (statusView) {
+            [statusView.batteryRing setAirplaneModeOverride:YES];
+        }
         return nil;
     }
     return %orig;
@@ -53,7 +59,10 @@
 - (NSString *)systemImageNameForUpdate:(id)update {
     DuoPadPrefsManager *prefs = [DuoPadPrefsManager shared];
     if (prefs.enabled && prefs.statusBarEnabled) {
-        [[DuoCornerStatusManager shared].cornerStatusView.batteryRing setAirplaneModeOverride:YES];
+        DuoCornerStatusView *statusView = [DuoCornerStatusManager shared].cornerStatusView;
+        if (statusView) {
+            [statusView.batteryRing setAirplaneModeOverride:YES];
+        }
         return nil;
     }
     return %orig;
@@ -83,20 +92,6 @@
 %end
 %end
 
-%group ModernWrapperStatusBar
-%hook UIStatusBar_Modern
-
-- (void)layoutSubviews {
-    %orig;
-    @try {
-        UIView *inner = [self respondsToSelector:@selector(statusBar)] ? self.statusBar : nil;
-        [[DuoCornerStatusManager shared] processSystemStatusBar:self foregroundView:inner data:nil];
-    } @catch (__unused NSException *e) {}
-}
-
-%end
-%end
-
 #pragma mark - Dock Groups (Classic SBDockView & iPadOS SBFloatingDockView)
 
 %group ClassicDockGroup
@@ -110,8 +105,14 @@
 }
 
 - (void)setFrame:(CGRect)frame {
-    if ([DuoPadPrefsManager shared].enabled && self.superview) {
-        frame = [[DuoVerticalDockManager shared] verticalDockFrameForContainerBounds:self.superview.bounds];
+    DuoVerticalDockManager *dockMgr = [DuoVerticalDockManager shared];
+    if ([DuoPadPrefsManager shared].enabled &&
+        !dockMgr.isApplyingDock &&
+        self.window != nil &&
+        self.superview != nil &&
+        CGRectGetWidth(self.superview.bounds) >= 300.0 &&
+        CGRectGetHeight(self.superview.bounds) >= 300.0) {
+        frame = [dockMgr verticalDockFrameForContainerBounds:self.superview.bounds];
     }
     %orig(frame);
 }
@@ -130,8 +131,14 @@
 }
 
 - (void)setFrame:(CGRect)frame {
-    if ([DuoPadPrefsManager shared].enabled && self.superview) {
-        frame = [[DuoVerticalDockManager shared] verticalDockFrameForContainerBounds:self.superview.bounds];
+    DuoVerticalDockManager *dockMgr = [DuoVerticalDockManager shared];
+    if ([DuoPadPrefsManager shared].enabled &&
+        !dockMgr.isApplyingDock &&
+        self.window != nil &&
+        self.superview != nil &&
+        CGRectGetWidth(self.superview.bounds) >= 300.0 &&
+        CGRectGetHeight(self.superview.bounds) >= 300.0) {
+        frame = [dockMgr verticalDockFrameForContainerBounds:self.superview.bounds];
     }
     %orig(frame);
 }
@@ -158,7 +165,9 @@
 %hook SBRootFolderView
 
 - (CGRect)_frameForDockView {
-    if ([DuoPadPrefsManager shared].enabled) {
+    if ([DuoPadPrefsManager shared].enabled &&
+        CGRectGetWidth(self.bounds) >= 300.0 &&
+        CGRectGetHeight(self.bounds) >= 300.0) {
         return [[DuoVerticalDockManager shared] verticalDockFrameForContainerBounds:self.bounds];
     }
     return %orig;
@@ -167,7 +176,7 @@
 - (void)layoutSubviews {
     %orig;
     @try {
-        [[DuoCornerStatusManager shared] ensureInstalled];
+        [[DuoCornerStatusManager shared] scheduleDeferredInstall];
         [[DuoVerticalDockManager shared] updateSearchButtonInRootFolderView:self];
 
         if ([DuoPadPrefsManager shared].enabled) {
@@ -179,8 +188,11 @@
                 CGFloat pcW = CGRectGetWidth(pc.bounds);
                 CGFloat pcH = CGRectGetHeight(pc.bounds);
                 if (pcW > 0.0 && pcH > 0.0) {
-                    pc.center = CGPointMake(round(CGRectGetWidth(self.bounds) * 0.5),
-                                            round(CGRectGetHeight(self.bounds) - 22.0));
+                    CGPoint targetCenter = CGPointMake(round(CGRectGetWidth(self.bounds) * 0.5),
+                                                       round(CGRectGetHeight(self.bounds) - 22.0));
+                    if (fabs(pc.center.x - targetCenter.x) > 0.5 || fabs(pc.center.y - targetCenter.y) > 0.5) {
+                        pc.center = targetCenter;
+                    }
                 }
             }
         }
@@ -212,7 +224,7 @@
 
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
-    [[DuoCornerStatusManager shared] ensureInstalled];
+    [[DuoCornerStatusManager shared] scheduleDeferredInstall];
 }
 
 - (void)viewWillTransitionToSize:(CGSize)size
@@ -240,19 +252,6 @@
     return %orig;
 }
 
-- (NSUInteger)iconColumnsForCurrentOrientation {
-    if ([DuoPadPrefsManager shared].enabled &&
-        (!([self respondsToSelector:@selector(isDock)] && self.isDock))) {
-        NSString *loc = [self respondsToSelector:@selector(iconLocation)] ? self.iconLocation : nil;
-        if (!loc || [loc containsString:@"Root"]) {
-            CGSize s = self.bounds.size;
-            NSInteger orientation = (s.width > s.height) ? 3 : 1;
-            return [[DuoLayoutManager shared] columnsForOrientation:orientation];
-        }
-    }
-    return %orig;
-}
-
 - (UIEdgeInsets)layoutInsetsForOrientation:(NSInteger)orientation {
     UIEdgeInsets orig = %orig;
     return [[DuoLayoutManager shared] layoutInsetsForIconListView:self
@@ -266,86 +265,12 @@
         if (![DuoPadPrefsManager shared].enabled) return;
 
         if ([self respondsToSelector:@selector(isDock)] && self.isDock) {
-            UIView *superDock = self.superview;
-            if (superDock) {
-                NSString *cn = NSStringFromClass([superDock class]);
-                if ([cn containsString:@"FloatingDock"]) {
-                    [[DuoVerticalDockManager shared] applyVerticalDockToFloatingDockView:superDock];
-                } else if ([cn containsString:@"Dock"]) {
-                    [[DuoVerticalDockManager shared] applyVerticalDockToClassicDockView:superDock];
-                }
-            }
+            [[DuoVerticalDockManager shared] layoutIconsVerticallyInDockListView:self];
             return;
         }
 
         [[DuoLayoutManager shared] enforceColumnAlignedLayoutOnListView:self];
     } @catch (__unused NSException *e) {}
-}
-
-%end
-%end
-
-%group GridConfigGroup
-%hook SBIconListGridLayoutConfiguration
-
-- (NSUInteger)numberOfPortraitColumns {
-    if ([DuoPadPrefsManager shared].enabled) {
-        return 6;
-    }
-    return %orig;
-}
-
-- (NSUInteger)numberOfPortraitRows {
-    if ([DuoPadPrefsManager shared].enabled) {
-        return 7;
-    }
-    return %orig;
-}
-
-- (NSUInteger)numberOfLandscapeColumns {
-    if ([DuoPadPrefsManager shared].enabled) {
-        return [DuoPadPrefsManager shared].landscapeSplitEnabled ? 8 : 6;
-    }
-    return %orig;
-}
-
-- (NSUInteger)numberOfLandscapeRows {
-    if ([DuoPadPrefsManager shared].enabled) {
-        return [DuoPadPrefsManager shared].landscapeSplitEnabled ? 6 : 6;
-    }
-    return %orig;
-}
-
-- (UIEdgeInsets)portraitLayoutInsets {
-    UIEdgeInsets orig = %orig;
-    if (![DuoPadPrefsManager shared].enabled) return orig;
-    return [[DuoLayoutManager shared] metricsForBounds:CGRectMake(0, 0, 810, 1080) orientation:1].insets;
-}
-
-- (UIEdgeInsets)landscapeLayoutInsets {
-    UIEdgeInsets orig = %orig;
-    if (![DuoPadPrefsManager shared].enabled) return orig;
-    return [[DuoLayoutManager shared] metricsForBounds:CGRectMake(0, 0, 1080, 810) orientation:3].insets;
-}
-
-%end
-%end
-
-%group IconModelGroup
-%hook SBHIconModel
-
-- (NSUInteger)maxColumnCountForListInRootFolderWithInterfaceOrientation:(NSInteger)orientation {
-    if ([DuoPadPrefsManager shared].enabled) {
-        return [[DuoLayoutManager shared] columnsForOrientation:orientation];
-    }
-    return %orig;
-}
-
-- (NSUInteger)maxRowCountForListInRootFolderWithInterfaceOrientation:(NSInteger)orientation {
-    if ([DuoPadPrefsManager shared].enabled) {
-        return [[DuoLayoutManager shared] rowsForOrientation:orientation];
-    }
-    return %orig;
 }
 
 %end
@@ -378,18 +303,17 @@ static void DuoPadSetupLiveRelayoutObserver(void) {
     @autoreleasepool {
         [DuoPadPrefsManager shared];
         DuoPadSetupLiveRelayoutObserver();
+        [[DuoCornerStatusManager shared] scheduleDeferredInstall];
 
+        // Hook only ONE status bar class (STUIStatusBar on iOS 16-18, fallback _UIStatusBar)
         if (objc_getClass("STUIStatusBar")) {
             %init(ModernStatusBar);
-        }
-        if (objc_getClass("STUIStatusBarIndicatorAirplaneModeItem")) {
-            %init(AirplaneStatusBar);
-        }
-        if (objc_getClass("_UIStatusBar")) {
+        } else if (objc_getClass("_UIStatusBar")) {
             %init(LegacyUIStatusBar);
         }
-        if (objc_getClass("UIStatusBar_Modern")) {
-            %init(ModernWrapperStatusBar);
+
+        if (objc_getClass("STUIStatusBarIndicatorAirplaneModeItem")) {
+            %init(AirplaneStatusBar);
         }
         if (objc_getClass("SBDockView")) {
             %init(ClassicDockGroup);
@@ -408,12 +332,6 @@ static void DuoPadSetupLiveRelayoutObserver(void) {
         }
         if (objc_getClass("SBIconListView")) {
             %init(IconListGroup);
-        }
-        if (objc_getClass("SBIconListGridLayoutConfiguration")) {
-            %init(GridConfigGroup);
-        }
-        if (objc_getClass("SBHIconModel")) {
-            %init(IconModelGroup);
         }
     }
 }

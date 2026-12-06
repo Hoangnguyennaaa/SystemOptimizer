@@ -211,7 +211,7 @@
 			<key>label</key>
 			<string>HỆ THỐNG</string>
 			<key>footerText</key>
-			<string>DuoPad v1.0.0 — iPad Gen 9 / iPadOS 18.6.2 Rootless (arm64 / arm64e)</string>
+			<string>DuoPad v1.0.1 — iPad Gen 9 / iPadOS 18.6.2 Rootless (arm64 / arm64e)</string>
 		</dict>
 		<dict>
 			<key>cell</key>

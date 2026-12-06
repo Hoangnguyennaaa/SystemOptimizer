@@ -77,18 +77,13 @@ static void DuoPadResetCallback(CFNotificationCenterRef center,
     return self;
 }
 
-- (id)readValueForKey:(NSString *)key defaultValue:(id)defaultValue {
+- (id)readValueForKey:(NSString *)key defaultValue:(id)defaultValue fallbackDict:(NSDictionary *)dict {
     CFStringRef appID = (__bridge CFStringRef)kDuoPadSuiteName;
-    CFPreferencesAppSynchronize(appID);
     CFPropertyListRef value = CFPreferencesCopyAppValue((__bridge CFStringRef)key, appID);
     if (value) {
         return (__bridge_transfer id)value;
     }
 
-    NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:kDuoPadPrefsRootlessPath];
-    if (!dict) {
-        dict = [NSDictionary dictionaryWithContentsOfFile:kDuoPadPrefsRootfulPath];
-    }
     if (dict && dict[key] != nil) {
         return dict[key];
     }
@@ -96,29 +91,35 @@ static void DuoPadResetCallback(CFNotificationCenterRef center,
 }
 
 - (void)reloadPreferences {
-    _enabled = [[self readValueForKey:@"enabled" defaultValue:@YES] boolValue];
-    _statusBarEnabled = [[self readValueForKey:@"statusBarEnabled" defaultValue:@YES] boolValue];
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kDuoPadSuiteName);
+    NSDictionary *dict = [NSDictionary dictionaryWithContentsOfFile:kDuoPadPrefsRootlessPath];
+    if (!dict) {
+        dict = [NSDictionary dictionaryWithContentsOfFile:kDuoPadPrefsRootfulPath];
+    }
 
-    NSInteger sbMode = [[self readValueForKey:@"statusBarMode" defaultValue:@(DuoPadStatusBarModeHomeOnly)] integerValue];
+    _enabled = [[self readValueForKey:@"enabled" defaultValue:@YES fallbackDict:dict] boolValue];
+    _statusBarEnabled = [[self readValueForKey:@"statusBarEnabled" defaultValue:@YES fallbackDict:dict] boolValue];
+
+    NSInteger sbMode = [[self readValueForKey:@"statusBarMode" defaultValue:@(DuoPadStatusBarModeHomeOnly) fallbackDict:dict] integerValue];
     _statusBarMode = (sbMode == DuoPadStatusBarModeSystemWide) ? DuoPadStatusBarModeSystemWide : DuoPadStatusBarModeHomeOnly;
 
-    _landscapeSplitEnabled = [[self readValueForKey:@"landscapeSplitEnabled" defaultValue:@YES] boolValue];
+    _landscapeSplitEnabled = [[self readValueForKey:@"landscapeSplitEnabled" defaultValue:@YES fallbackDict:dict] boolValue];
 
-    NSInteger side = [[self readValueForKey:@"dockSide" defaultValue:@(DuoPadDockSideRight)] integerValue];
+    NSInteger side = [[self readValueForKey:@"dockSide" defaultValue:@(DuoPadDockSideRight) fallbackDict:dict] integerValue];
     _dockSide = (side == DuoPadDockSideLeft) ? DuoPadDockSideLeft : DuoPadDockSideRight;
 
-    NSInteger iconCount = [[self readValueForKey:@"dockIconCount" defaultValue:@4] integerValue];
+    NSInteger iconCount = [[self readValueForKey:@"dockIconCount" defaultValue:@4 fallbackDict:dict] integerValue];
     if (iconCount < 4) iconCount = 4;
     if (iconCount > 5) iconCount = 5;
     _dockIconCount = iconCount;
 
-    CGFloat opacity = (CGFloat)[[self readValueForKey:@"glassOpacity" defaultValue:@(0.85)] doubleValue];
+    CGFloat opacity = (CGFloat)[[self readValueForKey:@"glassOpacity" defaultValue:@(0.85) fallbackDict:dict] doubleValue];
     if (opacity < 0.25) opacity = 0.25;
     if (opacity > 1.00) opacity = 1.00;
     _glassOpacity = opacity;
 
-    _showSearchButton = [[self readValueForKey:@"showSearchButton" defaultValue:@YES] boolValue];
-    _hideDockLabels = [[self readValueForKey:@"hideDockLabels" defaultValue:@YES] boolValue];
+    _showSearchButton = [[self readValueForKey:@"showSearchButton" defaultValue:@YES fallbackDict:dict] boolValue];
+    _hideDockLabels = [[self readValueForKey:@"hideDockLabels" defaultValue:@YES fallbackDict:dict] boolValue];
 }
 
 - (void)resetToDefaults {

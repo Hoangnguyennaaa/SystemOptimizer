@@ -15,9 +15,12 @@
 
 + (instancetype)shared;
 
+@property (nonatomic, assign, readonly) BOOL isApplyingDock;
+
 - (CGRect)verticalDockFrameForContainerBounds:(CGRect)containerBounds;
 - (void)applyVerticalDockToClassicDockView:(UIView *)dockView;
 - (void)applyVerticalDockToFloatingDockView:(UIView *)floatingDockView;
+- (void)layoutIconsVerticallyInDockListView:(UIView *)iconListView;
 - (void)restoreOriginalDockIfNeeded:(UIView *)dockView;
 - (void)updateSearchButtonInRootFolderView:(UIView *)rootFolderView;
 - (void)triggerSpotlightSearch;

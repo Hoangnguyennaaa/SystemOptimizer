@@ -1,6 +1,6 @@
 Package: com.hoangnguyen.duopad
 Name: DuoPad
-Version: 1.0.0
+Version: 1.0.1
 Architecture: iphoneos-arm64
 Description: iPhone Duo-style Home Screen experience for iPad Gen 9 (iPadOS 18.6.2 Rootless): DuoBar corner clock & battery/network ring, Liquid Glass vertical dock, floating Spotlight button, and 6-column / dual-page split layout.
 Maintainer: Hoangnguyen

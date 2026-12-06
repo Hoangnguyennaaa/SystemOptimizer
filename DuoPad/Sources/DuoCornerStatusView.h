@@ -21,6 +21,7 @@
 @property (nonatomic, strong, readonly) DuoCornerStatusView *cornerStatusView;
 @property (nonatomic, assign) BOOL airplaneModeActive;
 
+- (void)scheduleDeferredInstall;
 - (void)ensureInstalled;
 - (void)updateVisibilityAndScaleForContext;
 - (void)updateStatusFromData:(id)statusData;

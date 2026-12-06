@@ -5,6 +5,10 @@
 #import "DuoPadPrefsManager.h"
 #import <objc/runtime.h>
 
+@interface DuoLayoutManager ()
+@property (nonatomic, assign) BOOL isEnforcingLayout;
+@end
+
 @implementation DuoLayoutManager
 
 + (instancetype)shared {
@@ -63,7 +67,7 @@
     if ([listView respondsToSelector:@selector(iconLocation)]) {
         @try { loc = [(SBIconListView *)listView iconLocation]; } @catch (__unused NSException *e) {}
     }
-    if (loc && ![loc containsString:@"Root"]) {
+    if (!loc || ![loc isEqualToString:@"SBIconLocationRoot"]) {
         return originalInsets;
     }
 
@@ -102,7 +106,7 @@
 }
 
 - (void)enforceColumnAlignedLayoutOnListView:(UIView *)listView {
-    if (!listView || ![DuoPadPrefsManager shared].enabled) return;
+    if (!listView || _isEnforcingLayout || ![DuoPadPrefsManager shared].enabled) return;
 
     if ([listView respondsToSelector:@selector(isDock)] && [(SBIconListView *)listView isDock]) {
         return;
@@ -112,7 +116,7 @@
     if ([listView respondsToSelector:@selector(iconLocation)]) {
         @try { loc = [(SBIconListView *)listView iconLocation]; } @catch (__unused NSException *e) {}
     }
-    if (loc && ![loc containsString:@"Root"]) {
+    if (!loc || ![loc isEqualToString:@"SBIconLocationRoot"]) {
         return;
     }
 
@@ -123,6 +127,8 @@
 
     Class iconViewClass = objc_getClass("SBIconView");
     if (!iconViewClass) return;
+
+    _isEnforcingLayout = YES;
 
     NSMutableArray<UIView *> *subviews = [NSMutableArray array];
     for (UIView *sub in listView.subviews) {
@@ -136,7 +142,10 @@
             }
         }
     }
-    if (subviews.count == 0) return;
+    if (subviews.count == 0) {
+        _isEnforcingLayout = NO;
+        return;
+    }
 
     // Sort by native grid position (top-to-bottom, left-to-right) so column assignment matches SpringBoard model
     [subviews sortUsingComparator:^NSComparisonResult(UIView *a, UIView *b) {
@@ -150,7 +159,10 @@
     DuoGridMetrics m = [self metricsForBounds:bounds orientation:0];
     CGFloat contentW = CGRectGetWidth(bounds) - m.insets.left - m.insets.right;
     CGFloat contentH = CGRectGetHeight(bounds) - m.insets.top - m.insets.bottom;
-    if (contentW <= 0.0 || contentH <= 0.0) return;
+    if (contentW <= 0.0 || contentH <= 0.0) {
+        _isEnforcingLayout = NO;
+        return;
+    }
 
     // Determine standard icon width for widget detection (supports Large Icons on iPadOS 18)
     CGFloat minItemW = CGFLOAT_MAX;
@@ -179,6 +191,7 @@
                                       contentH:contentH
                                  standardWidth:minItemW];
     }
+    _isEnforcingLayout = NO;
 }
 
 #pragma mark - Portrait 3:4 (6-Column Aligned Grid)
@@ -218,20 +231,10 @@
         CGFloat wx = originX + startCol * (cellW + colGap);
         CGFloat wy = originY;
         CGFloat ww = cellW * 2.0 + colGap;
-        CGFloat wh = rowH * 2.0 - 12.0;
 
-        CGFloat size = MIN(ww, wh);
-        CGFloat cx = wx + ww * 0.5;
-        CGFloat cy = wy + (rowH * 2.0) * 0.5;
-        widget.center = CGPointMake(round(cx), round(cy));
-
-        // Keep native widget aspect if close, otherwise fit cleanly inside 2x2 column span
-        if (CGRectGetWidth(widget.bounds) > 1.0 && CGRectGetHeight(widget.bounds) > 1.0) {
-            CGFloat curW = CGRectGetWidth(widget.bounds);
-            CGFloat curH = CGRectGetHeight(widget.bounds);
-            if (fabs(curW - size) > 8.0 || fabs(curH - size) > 8.0) {
-                widget.bounds = CGRectMake(0.0, 0.0, round(size), round(size));
-            }
+        CGPoint targetCenter = CGPointMake(round(wx + ww * 0.5), round(wy + (rowH * 2.0) * 0.5));
+        if (fabs(widget.center.x - targetCenter.x) > 0.5 || fabs(widget.center.y - targetCenter.y) > 0.5) {
+            widget.center = targetCenter;
         }
 
         occupied[0][startCol] = YES;
@@ -248,7 +251,10 @@
         CGFloat wx = originX + extraCol * (cellW + colGap);
         CGFloat wy = originY + extraRow * rowH;
         CGFloat ww = cellW * 2.0 + colGap;
-        widget.center = CGPointMake(round(wx + ww * 0.5), round(wy + rowH));
+        CGPoint targetCenter = CGPointMake(round(wx + ww * 0.5), round(wy + rowH));
+        if (fabs(widget.center.x - targetCenter.x) > 0.5 || fabs(widget.center.y - targetCenter.y) > 0.5) {
+            widget.center = targetCenter;
+        }
         occupied[extraRow][extraCol] = YES;
         occupied[extraRow][extraCol + 1] = YES;
         occupied[extraRow + 1][extraCol] = YES;
@@ -273,10 +279,12 @@
         if (r >= rows) break;
 
         occupied[r][c] = YES;
-        CGFloat cx = originX + c * (cellW + colGap) + cellW * 0.5;
-        CGFloat cy = originY + r * rowH + rowH * 0.5;
+        CGPoint targetCenter = CGPointMake(round(originX + c * (cellW + colGap) + cellW * 0.5),
+                                           round(originY + r * rowH + rowH * 0.5));
         // Center only (preserve layer.transform for Cylinder Reborn compatibility)
-        icon.center = CGPointMake(round(cx), round(cy));
+        if (fabs(icon.center.x - targetCenter.x) > 0.5 || fabs(icon.center.y - targetCenter.y) > 0.5) {
+            icon.center = targetCenter;
+        }
 
         c++;
         if (c >= cols) {
@@ -321,10 +329,9 @@
         UIView *widget = widgets[i];
         CGFloat wx = leftPageX + (i * 2) * (cellW + colGap);
         CGFloat ww = cellW * 2.0 + colGap;
-        CGFloat size = MIN(ww, widgetBandH - 10.0);
-        widget.center = CGPointMake(round(wx + ww * 0.5), round(originY + widgetBandH * 0.5));
-        if (CGRectGetWidth(widget.bounds) > 1.0 && CGRectGetHeight(widget.bounds) > 1.0) {
-            widget.bounds = CGRectMake(0.0, 0.0, round(size), round(size));
+        CGPoint targetCenter = CGPointMake(round(wx + ww * 0.5), round(originY + widgetBandH * 0.5));
+        if (fabs(widget.center.x - targetCenter.x) > 0.5 || fabs(widget.center.y - targetCenter.y) > 0.5) {
+            widget.center = targetCenter;
         }
     }
 
@@ -338,9 +345,11 @@
     for (NSUInteger r = 0; r < leftIconRows && idx < icons.count; r++) {
         for (NSUInteger c = 0; c < halfCols && idx < icons.count; c++) {
             UIView *icon = icons[idx++];
-            CGFloat cx = leftPageX + c * (cellW + colGap) + cellW * 0.5;
-            CGFloat cy = leftGridOriginY + r * leftRowH + leftRowH * 0.5;
-            icon.center = CGPointMake(round(cx), round(cy));
+            CGPoint targetCenter = CGPointMake(round(leftPageX + c * (cellW + colGap) + cellW * 0.5),
+                                               round(leftGridOriginY + r * leftRowH + leftRowH * 0.5));
+            if (fabs(icon.center.x - targetCenter.x) > 0.5 || fabs(icon.center.y - targetCenter.y) > 0.5) {
+                icon.center = targetCenter;
+            }
         }
     }
 
@@ -348,9 +357,11 @@
     for (NSUInteger r = 0; r < 5 && idx < icons.count; r++) {
         for (NSUInteger c = 0; c < halfCols && idx < icons.count; c++) {
             UIView *icon = icons[idx++];
-            CGFloat cx = rightPageX + c * (cellW + colGap) + cellW * 0.5;
-            CGFloat cy = originY + r * rightRowH + rightRowH * 0.5;
-            icon.center = CGPointMake(round(cx), round(cy));
+            CGPoint targetCenter = CGPointMake(round(rightPageX + c * (cellW + colGap) + cellW * 0.5),
+                                               round(originY + r * rightRowH + rightRowH * 0.5));
+            if (fabs(icon.center.x - targetCenter.x) > 0.5 || fabs(icon.center.y - targetCenter.y) > 0.5) {
+                icon.center = targetCenter;
+            }
         }
     }
 }
