@@ -1,5 +1,6 @@
 #import "Sources/DuoPadHeaders.h"
 #import "Sources/DuoPadPrefsManager.h"
+#import "Sources/DuoBatteryNetworkRing.h"
 #import "Sources/DuoCornerStatusView.h"
 #import "Sources/DuoVerticalDock.h"
 #import "Sources/DuoLayoutManager.h"
